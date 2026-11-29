@@ -17,6 +17,9 @@ Done:
 - Topic extraction on upload, weak-topic selection, and a follow-up offer in chat
 - Previews of cited pages and of the pages behind each weak topic
 - Evaluation tools: labeled questions, retrieval and citation metrics, an LLM judge for faithfulness and accuracy, topic accuracy, and a usability survey
+- Follow-up questions ("can you give an example?") are rewritten into full questions before searching
+- Custom light and dark theme
+- Tested on three real lecture decks (110+ pages): citations landed on the right slides, including for follow-ups and questions that span two decks
 
 Remaining:
 - Labeling 30 to 50 questions on real lecture decks and running the full evaluation
@@ -57,7 +60,7 @@ The app opens at http://localhost:8501. Uploads and search still work without Ol
 
 Each class has five views in the sidebar:
 
-- **Chat**: ask questions about the class's documents. Every answer lists its citations, and "Show cited pages" displays the pages themselves. If you've marked weak topics, the chat offers to explain the first one.
+- **Chat**: ask questions about the class's documents. Every answer lists its citations as document and page tags, and "Show cited pages" displays the pages themselves. If you've marked weak topics, the chat offers to explain the first one.
 - **Documents**: upload PDF and PowerPoint files, or delete them. Topics are extracted right after each upload.
 - **Topics**: check the topics you feel weak in. Each weak topic lists the pages that cover it, with an option to show them or ask about it in chat.
 - **Slide Inspector**: pick a page and see the slide image, the extracted text, and the chunks stored for it.
@@ -96,7 +99,8 @@ Leave out `--answers` to run only the retrieval and topic checks, which take sec
 
 ```
 app.py                      Streamlit interface
-requirements.txt
+requirements.txt            pinned package versions
+.streamlit/config.toml      colors and fonts for the light and dark theme
 courseatlas/
     schemas.py              data types shared between the app and the pipeline
     db.py                   SQLite storage
@@ -113,6 +117,7 @@ tests/
     test_pipeline.py
     test_topics.py
     test_evaluation.py
+    test_rewrite.py
 docs/
     usability_survey.md     questions for the usability survey
 ```
@@ -140,7 +145,7 @@ When a document is uploaded:
 3. The app adds the document to SQLite.
 4. `topics.extract_and_save()` asks the LLM for the document's topics and links each one to its pages.
 
-When a question is asked, `pipeline.answer()` embeds it, retrieves the top five chunks from that class only, and has the LLM write an answer with numbered citations.
+When a question is asked, `pipeline.answer()` first checks for earlier messages in the chat. If there are any, the LLM rewrites the question so it makes sense on its own, so "can you give an example?" becomes "give an example of a Bayesian network". It then embeds that question, retrieves the top five chunks from that class only, and has the LLM write an answer with numbered citations. The answer responds to the question as the student typed it. Only the search uses the rewritten version.
 
 ## Pipeline interface
 
@@ -241,7 +246,11 @@ Settings live in `courseatlas/config.py` and can be overridden with environment 
 - Put page previews under chat citations and weak topics. They only render when you turn them on, and they're cached.
 - Set up the evaluation in `evaluation.py` and the Evaluation view. You label questions and expected topics, then get hit@k and MRR with the reranker on and off, citation accuracy, and topic precision and recall. An LLM judge scores faithfulness and answer accuracy. Long runs can go through the command line, and results are saved as JSON and CSV.
 - Came up with the usability survey questions in `docs/usability_survey.md`.
-- Wrote tests for topics and evaluation, and rewrote this README.
+- Fixed follow-up questions. The search used to see only the latest message, so "can you explain that more simply?" found unrelated slides. Added `rewrite_query()` in `llm.py`, which turns a follow-up into a full question before searching and falls back to the original if Ollama is down.
+- Pinned the package versions in `requirements.txt` so a fresh install gets the versions the app was tested on.
+- Restyled the interface with a light and dark theme in `.streamlit/config.toml`: map-paper colors, a single blue accent, condensed Archivo headings, and Atkinson Hyperlegible body text for readability. Citations show as document and page tags, and the Slide Inspector cards work in dark mode.
+- Tested the app end to end on three real CS 450 lecture decks and checked the answers and citations against the slides.
+- Wrote tests for topics, evaluation, and follow-up rewriting, and rewrote this README.
 
 ## Next steps
 
