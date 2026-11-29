@@ -10,15 +10,70 @@ from courseatlas.schemas import Citation
 UPLOAD_DIR = db.DB_PATH.parent / "uploads"
 ALLOWED_TYPES = ["pdf", "pptx"]
 
-st.set_page_config(page_title="Course Atlas", page_icon="📚", layout="wide")
+st.set_page_config(page_title="Course Atlas", page_icon=":material/map:", layout="wide")
 db.init_db()
 st.session_state.setdefault("uploader_key", 0)
 st.session_state.setdefault("notes", [])
 st.session_state.setdefault("dismissed_topics", set())
 
+# Colors come from .streamlit/config.toml. These rules only use currentColor so they work in light and dark mode.
+st.html(
+    """
+    <style>
+    :root { --ca-rule: color-mix(in srgb, currentColor 22%, transparent); }
+    h1, h2, h3, h4 { font-stretch: 85%; letter-spacing: -0.005em; }
+    .ca-wordmark {
+        font-family: "Archivo", sans-serif; font-stretch: 75%; font-weight: 700;
+        text-transform: uppercase; letter-spacing: 0.16em; font-size: 1.05rem;
+        padding-bottom: 0.6rem; border-bottom: 2px solid currentColor; margin-bottom: 0.5rem;
+    }
+    .ca-eyebrow {
+        font-family: "Archivo", sans-serif; font-stretch: 75%; font-weight: 600;
+        text-transform: uppercase; letter-spacing: 0.14em; font-size: 0.72rem; opacity: 0.6;
+        margin-bottom: -0.9rem;
+    }
+    .ca-refs { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.35rem 0 0.6rem; }
+    .ca-ref {
+        display: inline-flex; font-family: "IBM Plex Mono", monospace; font-size: 0.76rem; line-height: 1.6;
+        border: 1px solid var(--ca-rule); border-radius: 3px; overflow: hidden; white-space: nowrap;
+    }
+    .ca-ref span { padding: 0.05rem 0.5rem; }
+    .ca-ref .n { opacity: 0.55; padding-right: 0; }
+    .ca-ref .p { border-left: 1px solid var(--ca-rule); font-weight: 500; }
+    .ca-panel {
+        border: 1px solid var(--ca-rule); border-radius: 4px; padding: 14px 16px;
+        font-family: "IBM Plex Mono", monospace; font-size: 0.82rem; line-height: 1.55;
+        white-space: pre-wrap; overflow-x: auto;
+    }
+    .ca-chunk { border: 1px solid var(--ca-rule); border-left: 3px solid currentColor; border-radius: 4px;
+        padding: 12px 14px; margin-bottom: 12px; }
+    .ca-chunk .head { font-weight: 700; margin-bottom: 2px; }
+    .ca-chunk .meta, .ca-chunk .cid { font-size: 0.8rem; opacity: 0.65; }
+    .ca-chunk .cid { font-family: "IBM Plex Mono", monospace; margin-top: 8px; }
+    .ca-chunk .body { font-size: 0.9rem; margin-top: 8px; }
+    </style>
+    """
+)
 
-def format_citations(citations: list[Citation]) -> str:
-    return "  \n".join(f"[{i}] {c.document}, p. {c.page}" for i, c in enumerate(citations, 1))
+
+def citations_html(citations: list[Citation]) -> str:
+    """Citations as atlas-style index references: [n] document │ p. N."""
+    refs = []
+    for i, c in enumerate(citations, 1):
+        name = html.escape(Path(c.document).stem)
+        refs.append(
+            f'<span class="ca-ref" title="{html.escape(c.document)}, page {c.page}">'
+            f'<span class="n">{i}</span><span>{name}</span><span class="p">p. {c.page}</span></span>'
+        )
+    return f'<div class="ca-refs">{"".join(refs)}</div>'
+
+
+def show_citations(citations: list[Citation]) -> None:
+    st.markdown(citations_html(citations), unsafe_allow_html=True)
+
+
+def plural(n: int, word: str) -> str:
+    return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
 @st.cache_data(max_entries=300, show_spinner=False)
@@ -150,7 +205,7 @@ def delete_class(class_id: str) -> None:
 # Sidebar
 
 with st.sidebar:
-    st.title("📚 Course Atlas")
+    st.markdown('<div class="ca-wordmark">Course Atlas</div>', unsafe_allow_html=True)
 
     classes = db.list_classes()
     names = {c["id"]: c["name"] for c in classes}
@@ -187,8 +242,13 @@ if not class_id:
     st.info("Create a class in the sidebar to get started.")
     st.stop()
 
-st.header(names[class_id])
 documents = db.list_documents(class_id)
+st.markdown(
+    f'<div class="ca-eyebrow">{plural(len(documents), "document")} · '
+    f'{plural(len(db.list_topics(class_id)), "topic")}</div>',
+    unsafe_allow_html=True,
+)
+st.header(names[class_id])
 
 for level, text in st.session_state.notes:
     getattr(st, level)(text)
@@ -238,7 +298,10 @@ if view == "Documents":
         col_name, col_pages, col_delete = st.columns([6, 2, 1])
         col_name.write(doc["filename"])
         col_pages.caption(f"{doc['num_pages']} pages" if doc["num_pages"] else "")
-        col_delete.button("🗑️", key=f"del_{doc['id']}", help="Delete", on_click=remove_document, args=(class_id, doc))
+        col_delete.button(
+            "", icon=":material/delete:", key=f"del_{doc['id']}", help="Delete document",
+            on_click=remove_document, args=(class_id, doc),
+        )
 
 
 # Topics view
@@ -330,7 +393,10 @@ elif view == "Evaluation":
             if q["reference_answer"]:
                 details += " · has reference answer"
             col_q.markdown(f"**{q['question']}**  \n{details}")
-            col_del.button("🗑️", key=f"del_eval_{q['id']}", help="Delete", on_click=db.delete_eval_question, args=(q["id"],))
+            col_del.button(
+                "", icon=":material/delete:", key=f"del_eval_{q['id']}", help="Delete question",
+                on_click=db.delete_eval_question, args=(q["id"],),
+            )
 
     with tab_labels:
         st.caption("List the topics you'd expect for a document. They're compared with the topics the app extracted.")
@@ -461,23 +527,7 @@ elif view == "Slide Inspector":
         st.markdown("#### 2. Extracted text")
         raw_text = inspection.extracted_text or "(No extractable text on this page)"
         escaped_text = html.escape(raw_text)
-        st.markdown(
-            f"""
-            <div style="
-                background-color: #f3f4f6;
-                color: #111827;
-                border: 1px solid #d1d5db;
-                border-radius: 8px;
-                padding: 14px 16px;
-                font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-                font-size: 0.85rem;
-                line-height: 1.5;
-                white-space: pre-wrap;
-                overflow-x: auto;
-            ">{escaped_text}</div>
-            """,
-            unsafe_allow_html=True,
-        )
+        st.markdown(f'<div class="ca-panel">{escaped_text}</div>', unsafe_allow_html=True)
 
     with col_chunk:
         st.markdown("#### 3. Chunk card")
@@ -493,31 +543,12 @@ elif view == "Slide Inspector":
                 escaped_preview = html.escape(preview)
                 escaped_cid = html.escape(chunk.chunk_id)
                 st.markdown(
-                    f"""
-                    <div style="
-                        background-color: #ffffff;
-                        color: #111827;
-                        border: 1px solid #d1d5db;
-                        border-left: 4px solid #2563eb;
-                        border-radius: 8px;
-                        padding: 14px 16px;
-                        margin-bottom: 12px;
-                        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-                    ">
-                        <div style="font-weight: 600; font-size: 0.95rem; margin-bottom: 4px;">
-                            {escaped_doc} &middot; page {chunk.page}
-                        </div>
-                        <div style="font-size: 0.85rem; color: #4b5563; margin-bottom: 10px;">
-                            Class: {class_name}
-                        </div>
-                        <div style="font-size: 0.9rem; color: #1f2937; font-style: italic; line-height: 1.45;">
-                            &ldquo;{escaped_preview}&rdquo;
-                        </div>
-                        <div style="font-size: 0.75rem; color: #6b7280; margin-top: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;">
-                            chunk_id: {escaped_cid}
-                        </div>
-                    </div>
-                    """,
+                    f'<div class="ca-chunk">'
+                    f'<div class="head">{escaped_doc} · page {chunk.page}</div>'
+                    f'<div class="meta">Class: {class_name}</div>'
+                    f'<div class="body">{escaped_preview}</div>'
+                    f'<div class="cid">{escaped_cid}</div>'
+                    f"</div>",
                     unsafe_allow_html=True,
                 )
 
@@ -537,7 +568,7 @@ else:
         with st.chat_message(msg["role"]):
             st.markdown(msg["content"])
             if msg["citations"]:
-                st.caption(format_citations(msg["citations"]))
+                show_citations(msg["citations"])
                 if st.toggle("Show cited pages", key=f"cited_{class_id}_{i}"):
                     show_pages(cited_pages(msg["citations"]))
 
@@ -564,6 +595,6 @@ else:
                 )
             st.markdown(result.text)
             if result.citations:
-                st.caption(format_citations(result.citations))
+                show_citations(result.citations)
         db.add_message(class_id, "assistant", result.text, result.citations)
         st.rerun()
