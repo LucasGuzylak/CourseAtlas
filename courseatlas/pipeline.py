@@ -77,7 +77,8 @@ def retrieve(class_id: str, query: str, k: int = 5) -> list[Chunk]:
 
 def answer(class_id: str, query: str, history: list[Message]) -> AnswerResult:
     """Retrieve grounded course passages for a class and generate a cited answer."""
-    chunks = retrieve(class_id=class_id, query=query, k=config.DEFAULT_TOP_K)
+    search_query = llm.rewrite_query(query, history)
+    chunks = retrieve(class_id=class_id, query=search_query, k=config.DEFAULT_TOP_K)
     return llm.generate_answer(query=query, chunks=chunks, history=history)
 
 

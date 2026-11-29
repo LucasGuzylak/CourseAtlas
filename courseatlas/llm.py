@@ -81,6 +81,44 @@ def normalize_citations(text: str, chunks: list[Chunk]) -> tuple[str, list[Citat
     return normalized_text, ordered_citations
 
 
+_REWRITE_PROMPT = """You rewrite a student's latest message into a standalone search query for their course slides.
+Use the conversation to fill in what words like "it", "that", or "this" refer to.
+If the message already makes sense on its own, return it unchanged.
+Reply with the rewritten question only, no explanation."""
+
+_REWRITE_HISTORY_TURNS = 2
+_REWRITE_ANSWER_CHARS = 500
+
+
+def rewrite_query(query: str, history: list[Message]) -> str:
+    """Turn a follow-up like "explain that more simply" into a standalone question for retrieval.
+
+    Returns the original query when there is no history or the LLM is unavailable.
+    """
+    recent = history[-(_REWRITE_HISTORY_TURNS * 2) :]
+    if not recent:
+        return query
+
+    lines = []
+    for turn in recent:
+        content = turn["content"]
+        if turn["role"] == "assistant":
+            content = content[:_REWRITE_ANSWER_CHARS]
+        lines.append(f"{turn['role'].capitalize()}: {content}")
+    prompt = "Conversation:\n" + "\n\n".join(lines) + f"\n\nLatest message: {query}\n\nStandalone question:"
+
+    kwargs = {"reasoning": False} if config.OLLAMA_MODEL.startswith("qwen3") else {}
+    try:
+        llm = ChatOllama(model=config.OLLAMA_MODEL, base_url=config.OLLAMA_BASE_URL, temperature=0, **kwargs)
+        response = llm.invoke([SystemMessage(content=_REWRITE_PROMPT), HumanMessage(content=prompt)])
+    except Exception:
+        return query
+
+    raw = response.content if isinstance(response.content, str) else str(response.content)
+    rewritten = _THINK_TAG_RE.sub("", raw).strip().strip('"').strip()
+    return rewritten or query
+
+
 def _fallback_answer(chunks: list[Chunk], error: Exception) -> AnswerResult:
     """Return retrieved passages with citations when Ollama is unavailable."""
     citations = [Citation(chunk_id=c.chunk_id, document=c.document, page=c.page) for c in chunks]
