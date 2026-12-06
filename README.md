@@ -192,6 +192,9 @@ Settings live in `courseatlas/config.py` and can be overridden with environment 
 | `COURSEATLAS_DB` | `data/courseatlas.db` | SQLite database file |
 | `COURSEATLAS_CHROMA_DIR` | `data/chroma` | ChromaDB directory |
 | `COURSEATLAS_LLM_MODEL` | `qwen3:8b` | Ollama model |
+| `COURSEATLAS_LLM_THINKING` | `0` | Set to `1` to let qwen3 reason before answering. Off by default because it makes answers several times slower. |
+| `COURSEATLAS_LLM_KEEP_ALIVE` | `30m` | How long Ollama keeps the model loaded between requests |
+| `COURSEATLAS_LLM_MAX_ANSWER_TOKENS` | `512` | Maximum answer length in tokens |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama server |
 | `COURSEATLAS_EMBEDDING_MODEL` | `BAAI/bge-small-en-v1.5` | Embedding model |
 | `COURSEATLAS_USE_RERANKER` | `0` | Set to `1` to rerank results with `BAAI/bge-reranker-base` |

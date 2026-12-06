@@ -107,9 +107,10 @@ def rewrite_query(query: str, history: list[Message]) -> str:
         lines.append(f"{turn['role'].capitalize()}: {content}")
     prompt = "Conversation:\n" + "\n\n".join(lines) + f"\n\nLatest message: {query}\n\nStandalone question:"
 
-    kwargs = {"reasoning": False} if config.OLLAMA_MODEL.startswith("qwen3") else {}
     try:
-        llm = ChatOllama(model=config.OLLAMA_MODEL, base_url=config.OLLAMA_BASE_URL, temperature=0, **kwargs)
+        llm = ChatOllama(
+            model=config.OLLAMA_MODEL, base_url=config.OLLAMA_BASE_URL, temperature=0, **config.ollama_kwargs()
+        )
         response = llm.invoke([SystemMessage(content=_REWRITE_PROMPT), HumanMessage(content=prompt)])
     except Exception:
         return query
@@ -154,6 +155,8 @@ def generate_answer(query: str, chunks: list[Chunk], history: list[Message]) -> 
             model=config.OLLAMA_MODEL,
             base_url=config.OLLAMA_BASE_URL,
             temperature=config.LLM_TEMPERATURE,
+            num_predict=config.LLM_MAX_ANSWER_TOKENS,
+            **config.ollama_kwargs(thinking=config.LLM_THINKING),
         )
         response = llm.invoke(messages)
         raw_text = response.content if isinstance(response.content, str) else str(response.content)

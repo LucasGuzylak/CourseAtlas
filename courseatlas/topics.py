@@ -38,16 +38,13 @@ class ExtractedTopic:
 
 
 def make_json_llm() -> ChatOllama:
-    kwargs = {}
-    if config.OLLAMA_MODEL.startswith("qwen3"):
-        kwargs["reasoning"] = False
     return ChatOllama(
         model=config.OLLAMA_MODEL,
         base_url=config.OLLAMA_BASE_URL,
         temperature=0,
         format="json",
         num_ctx=8192,
-        **kwargs,
+        **config.ollama_kwargs(),
     )
 
 
