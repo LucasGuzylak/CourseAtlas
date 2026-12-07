@@ -88,7 +88,7 @@ Leave out `--answers` to run only the retrieval and topic checks, which take sec
 
 ## Results
 
-Run on three CS 450 lecture decks (Logical Agents, Uncertainty, Natural Language Models; 176 pages) with 57 labeled questions.
+Run on three CS 450 lecture decks (Logical Agents, Uncertainty, Natural Language Models; 176 pages) with 57 labeled questions. Answering and judging takes about a minute per question, so answer quality was measured on 30 of them.
 
 **Retrieval** (57 questions, top 5 chunks):
 
@@ -106,6 +106,18 @@ hit@k is the share of questions with a correct page in the top k results. MRR is
 | 0.691 | 0.882 | 0.772 |
 
 Most of the expected topics were found. Precision is lower because the LLM picks out more detailed topics than we listed, like "Gaussian Naïve Bayes Classifier" and "Bayes Net Semantics". Some are also the same topic under a different name ("Uncertainty in Real-World Problems" vs. our "Sources of uncertainty"), and the word matching counts those as wrong.
+
+**Answers** (30 of the questions, 10 per deck, reranker off):
+
+| Measure | Score |
+|---|---|
+| Cited a correct page | 1.000 |
+| Citation precision | 0.700 |
+| Faithfulness | 0.981 |
+| Hallucination rate | 0.067 |
+| Answer accuracy | 0.967 |
+
+Every answer cited at least one correct page. Citation precision is lower because answers often cite a nearby slide too, and those are usually relevant even though they aren't the labeled page. Two answers (6.7%) had an unsupported claim. Both were a general sentence the model added from its own knowledge, like calling tokenization "fundamental in NLP". Two answers got half credit for accuracy, and one of those was the judge's mistake: it marked the Wumpus cave's dodecahedron layout as wrong, but that's in a footnote on the slide.
 
 ## Project layout
 
