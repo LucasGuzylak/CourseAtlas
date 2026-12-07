@@ -98,6 +98,7 @@ class TopicScoringTests(unittest.TestCase):
         self.assertTrue(evaluation.topics_match("Data Hazards", "Data Hazards and Stalls"))
         self.assertFalse(evaluation.topics_match("Data Hazards", "Control Hazards"))
         self.assertFalse(evaluation.topics_match("Caches", "Virtual Memory"))
+        self.assertTrue(evaluation.topics_match("Naive Bayes", "Naïve Bayes Models"))
 
     def test_score_topic_list(self) -> None:
         res = evaluation.score_topic_list(

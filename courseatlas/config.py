@@ -32,18 +32,18 @@ OLLAMA_MODEL = os.environ.get("COURSEATLAS_LLM_MODEL", "qwen3:8b")
 OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
 LLM_TEMPERATURE = float(os.environ.get("COURSEATLAS_LLM_TEMPERATURE", "0.2"))
 MAX_HISTORY_TURNS = int(os.environ.get("COURSEATLAS_MAX_HISTORY_TURNS", "6"))
-# qwen3's thinking mode writes hidden reasoning before every answer, which makes answers several
-# times slower. Answers are grounded in retrieved slides, so it's off unless explicitly enabled.
+# qwen3 "thinking" makes answers ~3x slower, and answering from slides doesn't need it
 LLM_THINKING = os.environ.get("COURSEATLAS_LLM_THINKING", "0").lower() in {"1", "true", "yes"}
-# How long Ollama keeps the model in memory after a request, so it isn't reloaded between questions.
+# keep the model loaded between questions
 LLM_KEEP_ALIVE = os.environ.get("COURSEATLAS_LLM_KEEP_ALIVE", "30m")
-# Upper bound on answer length in tokens, so one rambling answer can't take minutes.
-LLM_MAX_ANSWER_TOKENS = int(os.environ.get("COURSEATLAS_LLM_MAX_ANSWER_TOKENS", "512"))
+LLM_MAX_ANSWER_TOKENS = int(os.environ.get("COURSEATLAS_LLM_MAX_ANSWER_TOKENS", "512"))  # cap on answer length
+LLM_CONTEXT = int(os.environ.get("COURSEATLAS_LLM_CONTEXT", "8192"))  # context window in tokens
 
 
 def ollama_kwargs(thinking: bool = False) -> dict:
-    """Shared ChatOllama settings: keep the model loaded, and set qwen3's thinking mode explicitly."""
-    kwargs = {"keep_alive": LLM_KEEP_ALIVE}
+    """Settings shared by every ChatOllama call."""
+    # every call uses the same num_ctx, because Ollama reloads the model when it changes
+    kwargs = {"keep_alive": LLM_KEEP_ALIVE, "num_ctx": LLM_CONTEXT}
     if OLLAMA_MODEL.startswith("qwen3"):
         kwargs["reasoning"] = thinking
     return kwargs

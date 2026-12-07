@@ -48,7 +48,6 @@ def make_json_llm() -> ChatOllama:
         base_url=config.OLLAMA_BASE_URL,
         temperature=0,
         format="json",
-        num_ctx=8192,
         **config.ollama_kwargs(),
     )
 

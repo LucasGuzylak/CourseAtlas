@@ -4,26 +4,16 @@ Course Atlas is a study assistant built around a student's own course material. 
 
 Answers are generated with retrieval-augmented generation (RAG). Each question is matched against the class's uploaded material, and a local LLM writes a response grounded in the pages it finds.
 
-## Current status
+## Features
 
-The app works from upload to chat, and the pipeline behind it is now the real one.
-
-Done:
-- Shared data types and SQLite storage
-- Streamlit app with class management, uploads, chat, and citations
-- Real RAG pipeline: PDF and PowerPoint parsing, page-level chunking, embeddings, ChromaDB, and answers from a local LLM through Ollama
-- Optional reranker
-- Slide Inspector showing how a page is parsed and chunked
-- Topic extraction on upload, weak-topic selection, and a follow-up offer in chat
-- Previews of cited pages and of the pages behind each weak topic
-- Evaluation tools: labeled questions, retrieval and citation metrics, an LLM judge for faithfulness and accuracy, topic accuracy, and a usability survey
+- Classes with their own uploads, chat history, and topics
+- PDF and PowerPoint parsing, one chunk per page, embeddings in ChromaDB, and answers from a local LLM through Ollama
+- Every answer cites the document and page it came from, and can show the cited pages
 - Follow-up questions ("can you give an example?") are rewritten into full questions before searching
-- Custom light and dark theme
-- Tested on three real lecture decks (110+ pages): citations landed on the right slides, including for follow-ups and questions that span two decks
-
-Remaining:
-- Labeling 30 to 50 questions on real lecture decks and running the full evaluation
-- Usability testing with students
+- Optional reranker
+- Topic extraction on upload, weak-topic selection, and a follow-up offer in chat
+- Slide Inspector showing how a page is parsed and chunked
+- Evaluation tools for retrieval, citations, faithfulness, answer accuracy, and topic extraction
 
 ## Setup
 
@@ -85,15 +75,37 @@ What gets measured:
 | Hallucination rate | The local LLM splits each answer into claims and checks them against the retrieved pages. An answer with any unsupported claim counts as a hallucination. |
 | Answer accuracy | The local LLM grades each answer against the reference answer (1, 0.5, or 0) |
 | Topic identification | Precision, recall, and F1 of extracted topics against the labels |
-| Student-rated usefulness | Google Form built from [docs/usability_survey.md](docs/usability_survey.md) |
+
+The proposal planned to use [RAGAS](https://docs.ragas.io) for faithfulness. We wrote our own LLM judge instead, since RAGAS uses OpenAI by default and we wanted everything to run locally. It works the same way as RAGAS faithfulness: split the answer into claims and check each one against the retrieved text.
 
 Answering and judging takes about a minute per question, so long runs are easier from the terminal:
 
 ```bash
-python -m courseatlas.evaluation "Computer Architecture" --answers
+python -m courseatlas.evaluation "CS 450" --answers
 ```
 
 Leave out `--answers` to run only the retrieval and topic checks, which take seconds. Every run is saved as JSON and CSV in `data/eval/`.
+
+## Results
+
+Run on three CS 450 lecture decks (Logical Agents, Uncertainty, Natural Language Models; 176 pages) with 57 labeled questions.
+
+**Retrieval** (57 questions, top 5 chunks):
+
+| Setup | hit@1 | hit@3 | hit@5 | MRR |
+|---|---|---|---|---|
+| Reranker off | 0.825 | 0.982 | 0.982 | 0.895 |
+| Reranker on | 0.877 | 0.982 | 0.982 | 0.927 |
+
+hit@k is the share of questions with a correct page in the top k results. MRR is the average of 1/rank for the first correct page, so 1.0 would mean it was always first. The right page was in the top 3 for all but one question. The reranker mostly helps hit@1, which goes from 82.5% to 87.7%.
+
+**Topic extraction** (compared with the topic lists we wrote for each deck):
+
+| Precision | Recall | F1 |
+|---|---|---|
+| 0.691 | 0.882 | 0.772 |
+
+Most of the expected topics were found. Precision is lower because the LLM picks out more detailed topics than we listed, like "Gaussian Naïve Bayes Classifier" and "Bayes Net Semantics". Some are also the same topic under a different name ("Uncertainty in Real-World Problems" vs. our "Sources of uncertainty"), and the word matching counts those as wrong.
 
 ## Project layout
 
@@ -195,6 +207,7 @@ Settings live in `courseatlas/config.py` and can be overridden with environment 
 | `COURSEATLAS_LLM_THINKING` | `0` | Set to `1` to let qwen3 reason before answering. Off by default because it makes answers several times slower. |
 | `COURSEATLAS_LLM_KEEP_ALIVE` | `30m` | How long Ollama keeps the model loaded between requests |
 | `COURSEATLAS_LLM_MAX_ANSWER_TOKENS` | `512` | Maximum answer length in tokens |
+| `COURSEATLAS_LLM_CONTEXT` | `8192` | Context window for every LLM call. Kept the same everywhere because Ollama reloads the model when it changes. |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama server |
 | `COURSEATLAS_EMBEDDING_MODEL` | `BAAI/bge-small-en-v1.5` | Embedding model |
 | `COURSEATLAS_USE_RERANKER` | `0` | Set to `1` to rerank results with `BAAI/bge-reranker-base` |
@@ -205,23 +218,23 @@ Settings live in `courseatlas/config.py` and can be overridden with environment 
 
 | Layer | Choice |
 |---|---|
-| Interface | Streamlit |
-| PDF parsing | PyMuPDF |
-| Slide parsing | python-pptx |
+| Interface | [Streamlit](https://docs.streamlit.io) |
+| PDF parsing | [PyMuPDF](https://pymupdf.readthedocs.io) |
+| Slide parsing | [python-pptx](https://python-pptx.readthedocs.io) |
 | Chunking | One chunk per page or slide, with long pages split by LangChain's `RecursiveCharacterTextSplitter` |
-| Embeddings | `BAAI/bge-small-en-v1.5` via Sentence Transformers |
-| Vector store | ChromaDB, one persistent collection filtered by class |
-| LLM | `qwen3:8b` running locally through Ollama |
-| Orchestration | LangChain, used for the Ollama client and text splitting |
-| App data | SQLite |
-| Reranking | `BAAI/bge-reranker-base`, off by default |
+| Embeddings | [`BAAI/bge-small-en-v1.5`](https://huggingface.co/BAAI/bge-small-en-v1.5) via [Sentence Transformers](https://sbert.net) |
+| Vector store | [ChromaDB](https://docs.trychroma.com), one persistent collection filtered by class |
+| LLM | [`qwen3:8b`](https://ollama.com/library/qwen3) running locally through [Ollama](https://ollama.com) |
+| Orchestration | [LangChain](https://python.langchain.com), used for the Ollama client and text splitting |
+| App data | [SQLite](https://www.sqlite.org) |
+| Reranking | [`BAAI/bge-reranker-base`](https://huggingface.co/BAAI/bge-reranker-base), off by default |
 | Evaluation | Hand-labeled questions for retrieval and citation metrics, plus the local LLM as a judge for faithfulness and accuracy |
 
 ## Responsibilities
 
 **Engineer 1 (Ceurty)** owns the backend and AI pipeline: parsing, chunking, embeddings, the vector store, retrieval, answer generation, and citations.
 
-**Engineer 2 (Guzylak)** owns the application: the Streamlit interface, class and document management, persistent storage, topic extraction and weak-topic selection, page previews, evaluation, and usability testing.
+**Engineer 2 (Guzylak)** owns the application: the Streamlit interface, class and document management, persistent storage, topic extraction and weak-topic selection, page previews, and evaluation.
 
 ## Contributions
 
@@ -248,16 +261,21 @@ Settings live in `courseatlas/config.py` and can be overridden with environment 
 - Added the weak-topic flow. Students check off topics in the Topics view and see the pages that cover them, and the chat offers to explain the first one they marked.
 - Put page previews under chat citations and weak topics. They only render when you turn them on, and they're cached.
 - Set up the evaluation in `evaluation.py` and the Evaluation view. You label questions and expected topics, then get hit@k and MRR with the reranker on and off, citation accuracy, and topic precision and recall. An LLM judge scores faithfulness and answer accuracy. Long runs can go through the command line, and results are saved as JSON and CSV.
-- Came up with the usability survey questions in `docs/usability_survey.md`.
+- Drafted usability survey questions in `docs/usability_survey.md`.
 - Fixed follow-up questions. The search used to see only the latest message, so "can you explain that more simply?" found unrelated slides. Added `rewrite_query()` in `llm.py`, which turns a follow-up into a full question before searching and falls back to the original if Ollama is down.
 - Pinned the package versions in `requirements.txt` so a fresh install gets the versions the app was tested on.
 - Restyled the interface with a light and dark theme in `.streamlit/config.toml`: map-paper colors, a single blue accent, condensed Archivo headings, and Atkinson Hyperlegible body text for readability. Citations show as document and page tags, and the Slide Inspector cards work in dark mode.
 - Tested the app end to end on three real CS 450 lecture decks and checked the answers and citations against the slides.
 - Wrote tests for topics, evaluation, and follow-up rewriting, and rewrote this README.
 
-## Next steps
+## Limitations and future work
 
-1. Upload two or three real lecture decks and label 30 to 50 questions
-2. Run the full evaluation and compare the reranker on and off
-3. Run usability testing with the survey
-4. If there's time: OCR for slides that are only images, slide images for PowerPoint files, and RAGAS as a second faithfulness check
+- Slides that are only images have no text to search. Several slides in the language-models deck are like this. OCR would fix it.
+- PowerPoint previews show text instead of slide images. Converting decks to PDF works around this.
+- The judge is the same local model that writes the answers, so it might miss its own mistakes. Checking with a different model would be better.
+- We didn't run the usability survey. The questions are drafted in `docs/usability_survey.md`.
+
+## References
+
+- Lewis et al., [Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks](https://arxiv.org/abs/2005.11401), 2020
+- Library and model links are in the [Stack](#stack) table above.

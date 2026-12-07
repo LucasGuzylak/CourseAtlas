@@ -6,6 +6,7 @@ import csv
 import json
 import re
 import time
+import unicodedata
 import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
@@ -199,6 +200,8 @@ def score_answers(class_id: str, questions: list[dict], use_judge: bool = True, 
 
 def _tokens(name: str) -> set[str]:
     # lowercase words with stopwords dropped and a trailing s removed ("Networks" -> "network")
+    # strip accents first, otherwise "Naïve" splits into "na" and "ve"
+    name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
     words = re.findall(r"[a-z0-9]+", name.lower())
     return {w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words if w not in _STOPWORDS}
 
