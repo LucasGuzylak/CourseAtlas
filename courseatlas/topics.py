@@ -1,3 +1,5 @@
+"""Pulls topics out of an upload with the LLM and links them to pages for the weak-topic view."""
+
 import json
 import re
 from dataclasses import dataclass, field
@@ -9,10 +11,13 @@ from langchain_ollama import ChatOllama
 from courseatlas import chunking, config, db, parsing
 from courseatlas.parsing import PageContent
 
+# title + first few bullets is enough to name a topic
 PAGE_CHAR_LIMIT = 700
-BATCH_CHAR_LIMIT = 9000
+BATCH_CHAR_LIMIT = 9000  # fits in num_ctx=8192 with the prompt and reply
 MAX_TOPIC_NAME = 80
 
+# Tuned on real qwen3 output. Without the skip/fold rules it tagged title slides
+# and split one concept into lots of tiny topics.
 _SYSTEM_PROMPT = """You extract study topics from course material for a student.
 You get numbered pages from one document. Return the specific concepts the pages teach.
 
@@ -55,7 +60,7 @@ def _batch_pages(pages: list[PageContent]) -> list[list[PageContent]]:
     for page in pages:
         text = page.text.strip()
         if not text:
-            continue
+            continue  # image-only slide
         trimmed = PageContent(page=page.page, text=text[:PAGE_CHAR_LIMIT])
         if current and size + len(trimmed.text) > BATCH_CHAR_LIMIT:
             batches.append(current)
@@ -77,6 +82,7 @@ def parse_topics(raw: str, valid_pages: set[int]) -> list[ExtractedTopic]:
     try:
         data = json.loads(text)
     except json.JSONDecodeError:
+        # model sometimes adds text around the JSON
         match = re.search(r"\{.*\}", text, flags=re.DOTALL)
         if not match:
             return []
@@ -102,9 +108,10 @@ def parse_topics(raw: str, valid_pages: set[int]) -> list[ExtractedTopic]:
         pages = []
         for p in item.get("pages") or []:
             try:
-                p = int(p)
+                p = int(p)  # pages sometimes come back as strings
             except (TypeError, ValueError):
                 continue
+            # ignore pages that aren't in this batch (model makes some up)
             if p in valid_pages and p not in pages:
                 pages.append(p)
         if pages:
@@ -119,6 +126,7 @@ def _base_name(name: str) -> str:
 
 def _merge(topics: list[ExtractedTopic]) -> list[ExtractedTopic]:
     """Merge duplicates and sub-topics like "X: Delay" into the topic "X ..." they belong to."""
+    # same topic can show up in two batches
     merged: dict[str, ExtractedTopic] = {}
     for t in topics:
         key = t.name.lower()
@@ -127,6 +135,7 @@ def _merge(topics: list[ExtractedTopic]) -> list[ExtractedTopic]:
         else:
             merged[key] = ExtractedTopic(name=t.name, pages=list(t.pages))
 
+    # then fold "X: Example" style names into "X"
     result = list(merged.values())
     for sub in list(result):
         if _base_name(sub.name) == sub.name.lower():
@@ -172,6 +181,7 @@ def save_topics(
 
     The document row must already exist in the database.
     """
+    # chunking is deterministic, so this gives the same chunk IDs that are in Chroma
     chunks = chunking.chunk_pages(class_id=class_id, doc_id=doc_id, document="", pages=pages)
     chunk_ids_by_page: dict[int, list[str]] = {}
     for chunk in chunks:

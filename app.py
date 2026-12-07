@@ -1,3 +1,8 @@
+"""Streamlit app. Run with `streamlit run app.py`.
+
+Streamlit reruns this whole script on every click, so state that has to survive a rerun
+lives in st.session_state (UI only) or SQLite (everything else)."""
+
 import html
 import shutil
 from pathlib import Path
@@ -12,9 +17,10 @@ ALLOWED_TYPES = ["pdf", "pptx"]
 
 st.set_page_config(page_title="Course Atlas", page_icon=":material/map:", layout="wide")
 db.init_db()
+# bumping uploader_key gives the file uploader a new key, which clears it after an upload
 st.session_state.setdefault("uploader_key", 0)
-st.session_state.setdefault("notes", [])
-st.session_state.setdefault("dismissed_topics", set())
+st.session_state.setdefault("notes", [])  # messages to show after the next rerun
+st.session_state.setdefault("dismissed_topics", set())  # weak topics the student said "not now" to
 
 # Colors come from .streamlit/config.toml. These rules only use currentColor so they work in light and dark mode.
 st.html(
@@ -76,6 +82,7 @@ def plural(n: int, word: str) -> str:
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
+# mtime is only there so the cache resets if the file changes
 @st.cache_data(max_entries=300, show_spinner=False)
 def page_image(path: str, page: int, mtime: float) -> bytes | None:
     return parsing.render_page_image(path, page, dpi=110)
@@ -100,6 +107,7 @@ def show_page(doc_id: str, page: int, label: str) -> None:
         if image:
             st.image(image, width="stretch")
             return
+        # only PDFs get an image, so PPTX slides show their text instead
         text = page_text(path, page, mtime)
     except ValueError as e:
         st.caption(str(e))
@@ -117,6 +125,7 @@ def show_pages(pages: list[tuple[str, int, str]], per_row: int = 3) -> None:
 
 
 def cited_pages(citations: list[Citation]) -> list[tuple[str, int, str]]:
+    # several citations can point at the same page, only show it once
     seen = set()
     pages = []
     for i, c in enumerate(citations, 1):
@@ -129,6 +138,7 @@ def cited_pages(citations: list[Citation]) -> list[tuple[str, int, str]]:
 
 
 def remove_document(class_id: str, doc: dict) -> None:
+    # has to be removed from Chroma, SQLite, and disk
     pipeline.delete_document(class_id, doc["id"])
     db.delete_document(doc["id"])
     db.delete_orphan_topics(class_id)
@@ -180,7 +190,7 @@ def ask_about_topic(topic: dict) -> None:
         f"Explain {topic['name']}. I marked it as a topic I'm struggling with, so start from the basics."
     )
     st.session_state.dismissed_topics.add(topic["id"])
-    st.session_state.view = "Chat"
+    st.session_state.view = "Chat"  # switch views; the chat sends pending_prompt on the next run
 
 
 def create_class() -> None:
@@ -282,7 +292,7 @@ if view == "Documents":
                     result = pipeline.ingest(class_id, doc_id, path, document_name=f.name)
                 db.add_document(class_id, doc_id, f.name, path, result.num_pages)
             except Exception as e:
-                path.unlink(missing_ok=True)
+                path.unlink(missing_ok=True)  # don't leave a file with no document row
                 st.session_state.notes.append(("error", f"Couldn't process {f.name}: {e}"))
                 continue
             with st.spinner(f"Finding topics in {f.name}..."):
@@ -573,6 +583,7 @@ else:
                     show_pages(cited_pages(msg["citations"]))
 
     weak = db.get_weak_topics(class_id)
+    # offer the first weak topic the student hasn't already asked about or dismissed
     offer = next((t for t in weak if t["id"] not in st.session_state.dismissed_topics), None)
     if offer and "pending_prompt" not in st.session_state:
         which = "the first topic" if offer["id"] == weak[0]["id"] else "another topic"
@@ -582,6 +593,7 @@ else:
             col_yes.button("Yes, explain it", key="offer_yes", on_click=ask_about_topic, args=(offer,))
             col_no.button("Not now", key="offer_no", on_click=st.session_state.dismissed_topics.add, args=(offer["id"],))
 
+    # pending_prompt comes from "Explain this in chat" or the weak-topic offer
     prompt = st.chat_input(f"Ask about {names[class_id]}") or st.session_state.pop("pending_prompt", None)
     if prompt:
         with st.chat_message("user"):
@@ -590,6 +602,7 @@ else:
 
         with st.chat_message("assistant"):
             with st.spinner("Thinking..."):
+                # history is from before this message, so the rewrite step sees the earlier turns
                 result = pipeline.answer(
                     class_id, prompt, [{"role": m["role"], "content": m["content"]} for m in history]
                 )

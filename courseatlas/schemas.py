@@ -1,3 +1,5 @@
+"""Data types shared by the app and the pipeline."""
+
 from dataclasses import dataclass, field
 from typing import Literal, TypedDict
 
@@ -15,7 +17,7 @@ class Chunk:
     document: str
     page: int  # 1-based
     text: str
-    score: float | None = None
+    score: float | None = None  # only set on search results
 
 
 @dataclass
@@ -27,6 +29,7 @@ class Citation:
 
 @dataclass
 class AnswerResult:
+    # text has [1], [2] markers that line up with citations
     text: str
     citations: list[Citation] = field(default_factory=list)
 

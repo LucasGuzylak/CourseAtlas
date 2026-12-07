@@ -1,3 +1,6 @@
+"""Evaluation: retrieval (hit@k, MRR), citations, LLM-judged faithfulness and accuracy, and topic
+precision/recall. Run from the Evaluation view or with `python -m courseatlas.evaluation`."""
+
 import argparse
 import csv
 import json
@@ -31,6 +34,7 @@ Score 0 if it is wrong, contradicts the reference, or does not answer.
 Respond with JSON only:
 {"score": 1, "reason": "one sentence"}"""
 
+# words ignored when comparing topic names
 _STOPWORDS = {"a", "an", "and", "the", "of", "in", "on", "to", "for", "with", "vs", "intro", "introduction", "basics"}
 
 
@@ -38,6 +42,7 @@ _STOPWORDS = {"a", "an", "and", "the", "of", "in", "on", "to", "for", "with", "v
 
 @contextmanager
 def reranker(enabled: bool):
+    # flips the reranker setting for one run so we can compare off vs on
     previous = config.USE_RERANKER
     config.USE_RERANKER = enabled
     try:
@@ -51,6 +56,7 @@ def _relevant(doc_id: str, page: int, question: dict) -> bool:
 
 
 def first_relevant_rank(chunks: list[Chunk], question: dict) -> int | None:
+    # 1-based rank of the first chunk from a labeled page, None if none of them are
     for rank, chunk in enumerate(chunks, start=1):
         if _relevant(chunk.doc_id, chunk.page, question):
             return rank
@@ -81,6 +87,7 @@ def score_retrieval(class_id: str, questions: list[dict], k: int = 5, use_rerank
         for n in K_VALUES:
             if n <= k:
                 summary[f"hit@{n}"] = float(mean(r["rank"] is not None and r["rank"] <= n for r in rows))
+        # MRR: average of 1/rank, misses count as 0
         summary["mrr"] = float(mean(1 / r["rank"] if r["rank"] else 0 for r in rows))
     return {"summary": summary, "rows": rows}
 
@@ -143,6 +150,7 @@ def score_answers(class_id: str, questions: list[dict], use_judge: bool = True, 
         chunks = pipeline.retrieve(class_id, q["question"], k=config.DEFAULT_TOP_K)
         result = llm.generate_answer(q["question"], chunks, [])
         cited = result.citations
+        # chunk_id starts with the doc_id
         on_target = [c for c in cited if _relevant(c.chunk_id.split(":", 1)[0], c.page, q)]
         row = {
             "question": q["question"],
@@ -173,6 +181,7 @@ def score_answers(class_id: str, questions: list[dict], use_judge: bool = True, 
         values = [r[key] for r in rows if r[key] is not None]
         return float(mean(values)) if values else None
 
+    # an answer counts as a hallucination if any of its claims is unsupported
     faith_scores = [r["faithfulness"] for r in rows if r["faithfulness"] is not None]
     summary = {
         "questions": len(rows),
@@ -189,11 +198,14 @@ def score_answers(class_id: str, questions: list[dict], use_judge: bool = True, 
 # Topics
 
 def _tokens(name: str) -> set[str]:
+    # lowercase words with stopwords dropped and a trailing s removed ("Networks" -> "network")
     words = re.findall(r"[a-z0-9]+", name.lower())
     return {w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words if w not in _STOPWORDS}
 
 
 def topics_match(a: str, b: str) -> bool:
+    # Names rarely match exactly ("Hidden Markov Models" vs "HMMs: Hidden Markov Model"), so count it as a match
+    # if one name's words contain the other's, or at least half the words overlap.
     ta, tb = _tokens(a), _tokens(b)
     if not ta or not tb:
         return False

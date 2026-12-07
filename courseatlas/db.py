@@ -1,3 +1,6 @@
+"""SQLite storage for classes, documents, chat history, topics, and eval labels.
+Chunks and embeddings live in ChromaDB, not here."""
+
 import json
 import os
 import sqlite3
@@ -31,7 +34,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     class_id   TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
     role       TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
     content    TEXT NOT NULL,
-    citations  TEXT NOT NULL DEFAULT '[]',
+    citations  TEXT NOT NULL DEFAULT '[]',  -- JSON list of Citation dicts
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -40,10 +43,11 @@ CREATE TABLE IF NOT EXISTS topics (
     class_id TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
     name     TEXT NOT NULL,
     is_weak  INTEGER NOT NULL DEFAULT 0,
-    weak_order INTEGER,
+    weak_order INTEGER,  -- order the student marked it, for the chat follow-up offer
     UNIQUE (class_id, name)
 );
 
+-- chunk_id matches the ID in ChromaDB, page is copied here so we don't have to query Chroma
 CREATE TABLE IF NOT EXISTS chunk_topics (
     chunk_id TEXT NOT NULL,
     topic_id TEXT NOT NULL REFERENCES topics(id) ON DELETE CASCADE,
@@ -57,7 +61,7 @@ CREATE TABLE IF NOT EXISTS eval_questions (
     class_id         TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
     question         TEXT NOT NULL,
     doc_id           TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
-    pages            TEXT NOT NULL,
+    pages            TEXT NOT NULL,  -- JSON list of correct page numbers
     reference_answer TEXT NOT NULL DEFAULT '',
     created_at       TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -78,7 +82,7 @@ CREATE INDEX IF NOT EXISTS idx_chunk_topics_topic ON chunk_topics(topic_id);
 def _connect():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA foreign_keys = ON")  # off by default in SQLite, needed for the cascading deletes
     try:
         yield conn
         conn.commit()
@@ -94,6 +98,7 @@ def init_db() -> None:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     with _connect() as conn:
         conn.executescript(SCHEMA)
+        # older databases were made before weak_order existed
         topic_cols = {r["name"] for r in conn.execute("PRAGMA table_info(topics)")}
         if "weak_order" not in topic_cols:
             conn.execute("ALTER TABLE topics ADD COLUMN weak_order INTEGER")
@@ -173,6 +178,7 @@ def get_history(class_id: str, limit: int | None = None) -> list[dict]:
     with _connect() as conn:
         rows = conn.execute(query, params).fetchall()
     history = []
+    # query is newest-first so LIMIT keeps the latest messages, flip back to oldest-first
     for r in reversed(rows):
         msg = dict(r)
         msg["citations"] = [Citation(**c) for c in json.loads(msg["citations"])]
@@ -223,6 +229,7 @@ def set_weak(topic_id: str, weak: bool = True) -> None:
             """
             UPDATE topics
             SET is_weak = ?,
+                -- next number when marking, NULL when unmarking
                 weak_order = CASE WHEN ? THEN (SELECT COALESCE(MAX(weak_order), 0) + 1 FROM topics) END
             WHERE id = ?
             """,
