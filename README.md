@@ -158,6 +158,31 @@ The tests don't need Ollama. The LLM is mocked.
 
 ## How the pieces connect
 
+```mermaid
+flowchart LR
+    subgraph Upload
+        F[PDF / PPTX] --> P[parsing.py<br/>text per page]
+        P --> C[chunking.py<br/>one chunk per page]
+        C --> E1[embeddings.py<br/>bge-small]
+        E1 --> V[(ChromaDB)]
+        P --> T[topics.py<br/>qwen3 finds topics]
+        T --> S[(SQLite)]
+    end
+
+    subgraph Question
+        Q[Student question] --> R[llm.rewrite_query<br/>only if there's chat history]
+        R --> E2[embeddings.py<br/>embed query]
+        E2 --> V
+        V -->|top 5 from this class, 20 with reranker| RR[reranker<br/>optional]
+        RR --> G[llm.generate_answer<br/>qwen3 via Ollama]
+        G --> A[Answer with page citations]
+    end
+
+    A --> S
+    S --> UI[app.py<br/>Streamlit]
+    A --> UI
+```
+
 `app.py` handles the interface. It reads and writes app data through `db.py`, sends documents and questions to `pipeline.py`, and calls `topics.py` after each upload.
 
 Storage is split in two. SQLite holds classes, documents, chat history, topics, and evaluation labels. ChromaDB holds the chunks and their embeddings. The two are linked by `doc_id`, and topics link to pages by chunk ID.
