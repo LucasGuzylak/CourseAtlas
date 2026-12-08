@@ -61,7 +61,7 @@ def delete_document(class_id: str, doc_id: str) -> None:
 
 
 def query_chunks(class_id: str, query_embedding: list[float], k: int = 5) -> list[Chunk]:
-    """Nearest-neighbor search filtered to this class — the LLM never sees other courses."""
+    """Nearest-neighbor search filtered to this class, so the LLM never sees other courses."""
     collection = _get_collection()
     total = collection.count()
     if total == 0 or k <= 0:
@@ -99,7 +99,7 @@ def query_chunks(class_id: str, query_embedding: list[float], k: int = 5) -> lis
 
 
 def get_document_chunks(class_id: str, doc_id: str, page: int | None = None) -> list[Chunk]:
-    """Look up stored chunks for one document/page — used by the Slide Inspector."""
+    """Look up stored chunks for one document/page. Used by the Slide Inspector."""
     collection = _get_collection()
     if collection.count() == 0:
         return []

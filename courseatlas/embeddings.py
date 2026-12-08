@@ -31,7 +31,7 @@ def embed_documents(texts: list[str], model_name: str | None = None) -> list[lis
 
 
 def embed_query(query: str, model_name: str | None = None) -> list[float]:
-    """Embed a question the same way as chunks — with BGE's query prefix when needed."""
+    """Embed a question the same way as chunks, adding BGE's query prefix when needed."""
     name = model_name or config.EMBEDDING_MODEL
     model = _load_embedding_model(name)
     text = f"{_BGE_QUERY_PREFIX}{query}" if "bge-" in name.lower() else query
@@ -40,7 +40,7 @@ def embed_query(query: str, model_name: str | None = None) -> list[float]:
 
 
 def rerank(query: str, chunks: list[Chunk], top_k: int, model_name: str | None = None) -> list[Chunk]:
-    """Score query–chunk pairs jointly and keep the best top_k (better than pure vector rank)."""
+    """Score each query and chunk pair together and keep the best top_k (better than pure vector rank)."""
     if not chunks:
         return []
     name = model_name or config.RERANKER_MODEL

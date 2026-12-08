@@ -9,7 +9,7 @@ SUPPORTED_EXTENSIONS = {".pdf", ".pptx"}
 
 @dataclass
 class PageContent:
-    page: int  # 1-based — citations and chunk IDs rely on this
+    page: int  # 1-based, citations and chunk IDs rely on this
     text: str
 
 
@@ -30,7 +30,7 @@ def _clean_text(text: str) -> str:
 
 
 def _extract_pdf(file_path: Path) -> list[PageContent]:
-    # PyMuPDF gives page numbers directly — one PageContent per PDF page.
+    # PyMuPDF gives page numbers directly, one PageContent per PDF page.
     pages: list[PageContent] = []
     with pymupdf.open(file_path) as doc:
         for idx, page in enumerate(doc, start=1):
@@ -77,7 +77,7 @@ def extract_pages(file_path: str | Path) -> list[PageContent]:
 
 
 def extract_single_page(file_path: str | Path, page: int) -> PageContent:
-    """Pull text for one page — used by the Slide Inspector middle column."""
+    """Pull text for one page. Used by the Slide Inspector middle column."""
     path = Path(file_path)
     if page < 1:
         raise ValueError("Page number must be >= 1.")

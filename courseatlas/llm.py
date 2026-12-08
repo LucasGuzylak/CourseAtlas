@@ -50,7 +50,7 @@ def _build_messages(query: str, chunks: list[Chunk], history: list[Message]) -> 
 
 
 def normalize_citations(text: str, chunks: list[Chunk]) -> tuple[str, list[Citation]]:
-    """Don't trust the model's citation numbers — keep only valid ones and renumber in order."""
+    """Don't trust the model's citation numbers. Keep only valid ones and renumber in order."""
     cleaned = _THINK_TAG_RE.sub("", text).strip()
     valid_range = range(1, len(chunks) + 1)
 
@@ -74,7 +74,7 @@ def normalize_citations(text: str, chunks: list[Chunk]) -> tuple[str, list[Citat
     normalized_text = re.sub(r" +([.,;:!?])", r"\1", normalized_text).strip()
 
     if not ordered_citations and chunks:
-        # Model forgot to cite — still surface the retrieved pages.
+        # Model forgot to cite, so still show the retrieved pages.
         ordered_citations = [
             Citation(chunk_id=c.chunk_id, document=c.document, page=c.page) for c in chunks
         ]

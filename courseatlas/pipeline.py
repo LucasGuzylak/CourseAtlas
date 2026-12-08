@@ -30,7 +30,7 @@ def ingest(
     file_path: str | Path,
     document_name: str | None = None,
 ) -> IngestResult:
-    """Full ingest path: extract → chunk → embed → store in Chroma."""
+    """Full ingest path: extract, chunk, embed, then store in Chroma."""
     path = Path(file_path)
     display_name = document_name or _resolve_document_name(doc_id, path.name)
 
@@ -92,7 +92,7 @@ def inspect_page(
     page: int,
     document_name: str | None = None,
 ) -> PageInspection:
-    """Build the Slide Inspector triple: image → extracted text → chunk cards."""
+    """Build the Slide Inspector view: image, extracted text, and chunk cards."""
     path = Path(file_path)
     display_name = document_name or _resolve_document_name(doc_id, path.name)
     page_content = parsing.extract_single_page(path, page)
