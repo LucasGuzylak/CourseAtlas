@@ -10,6 +10,7 @@ _clients: dict[str, chromadb.ClientAPI] = {}
 
 
 def _get_collection(chroma_dir: Path | None = None, collection_name: str | None = None) -> Collection:
+    # One persistent collection; classes are separated at query time via metadata filters.
     directory = (chroma_dir or config.get_chroma_dir()).resolve()
     directory.mkdir(parents=True, exist_ok=True)
     key = str(directory)
@@ -30,7 +31,7 @@ def _chunk_index(chunk_id: str) -> int:
 
 
 def upsert_chunks(chunks: list[Chunk], embeddings: list[list[float]]) -> None:
-    """Persist chunks and their embeddings in ChromaDB with class/document/page metadata."""
+    """Store vectors plus the metadata citations need: class, document, page."""
     if not chunks:
         return
     collection = _get_collection()
@@ -52,7 +53,7 @@ def upsert_chunks(chunks: list[Chunk], embeddings: list[list[float]]) -> None:
 
 
 def delete_document(class_id: str, doc_id: str) -> None:
-    """Remove all chunks belonging to a single document within a class."""
+    """Remove every chunk for one upload without touching other classes."""
     collection = _get_collection()
     if collection.count() == 0:
         return
@@ -60,7 +61,7 @@ def delete_document(class_id: str, doc_id: str) -> None:
 
 
 def query_chunks(class_id: str, query_embedding: list[float], k: int = 5) -> list[Chunk]:
-    """Retrieve the top-k most similar chunks restricted strictly to class_id."""
+    """Nearest-neighbor search filtered to this class — the LLM never sees other courses."""
     collection = _get_collection()
     total = collection.count()
     if total == 0 or k <= 0:
@@ -70,7 +71,7 @@ def query_chunks(class_id: str, query_embedding: list[float], k: int = 5) -> lis
     raw = collection.query(
         query_embeddings=[query_embedding],
         n_results=n_results,
-        where={"class_id": class_id},
+        where={"class_id": class_id},  # hard boundary between classes
         include=["documents", "metadatas", "distances"],
     )
 
@@ -81,6 +82,7 @@ def query_chunks(class_id: str, query_embedding: list[float], k: int = 5) -> lis
 
     chunks: list[Chunk] = []
     for chunk_id, text, meta, dist in zip(ids, docs, metas, dists):
+        # Chroma returns distance; convert to similarity for a friendlier score.
         similarity = round(1.0 - float(dist), 4) if dist is not None else None
         chunks.append(
             Chunk(
@@ -97,7 +99,7 @@ def query_chunks(class_id: str, query_embedding: list[float], k: int = 5) -> lis
 
 
 def get_document_chunks(class_id: str, doc_id: str, page: int | None = None) -> list[Chunk]:
-    """Fetch stored chunks for a document (optionally filtered to one 1-based page)."""
+    """Look up stored chunks for one document/page — used by the Slide Inspector."""
     collection = _get_collection()
     if collection.count() == 0:
         return []

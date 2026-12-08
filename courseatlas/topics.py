@@ -43,6 +43,7 @@ class ExtractedTopic:
 
 
 def make_json_llm() -> ChatOllama:
+    # Force JSON so topic names/pages parse cleanly instead of free-form prose.
     return ChatOllama(
         model=config.OLLAMA_MODEL,
         base_url=config.OLLAMA_BASE_URL,
@@ -53,6 +54,7 @@ def make_json_llm() -> ChatOllama:
 
 
 def _batch_pages(pages: list[PageContent]) -> list[list[PageContent]]:
+    # Fit pages into the model context; long decks are handled as multiple LLM calls.
     batches: list[list[PageContent]] = []
     current: list[PageContent] = []
     size = 0
@@ -151,7 +153,7 @@ def _merge(topics: list[ExtractedTopic]) -> list[ExtractedTopic]:
 
 
 def extract_topics(pages: list[PageContent], llm: ChatOllama | None = None) -> list[ExtractedTopic]:
-    """Ask the LLM for the topics in a document. Connection errors are raised to the caller."""
+    """Ask the LLM which concepts each page teaches. Connection errors bubble up to the UI."""
     batches = _batch_pages(pages)
     if not batches:
         return []
@@ -167,7 +169,7 @@ def extract_topics(pages: list[PageContent], llm: ChatOllama | None = None) -> l
         )
         raw = response.content if isinstance(response.content, str) else str(response.content)
         found.extend(parse_topics(raw, {p.page for p in batch}))
-    return _merge(found)
+    return _merge(found)  # collapse duplicates across batches
 
 
 def save_topics(
@@ -200,6 +202,7 @@ def save_topics(
 
 
 def extract_and_save(class_id: str, doc_id: str, file_path: str | Path) -> int:
+    """End-to-end: parse the upload, extract topics, link each topic to its pages."""
     pages = parsing.extract_pages(file_path)
     topics = extract_topics(pages)
     return save_topics(class_id, doc_id, pages, topics)

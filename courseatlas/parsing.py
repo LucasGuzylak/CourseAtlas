@@ -9,14 +9,13 @@ SUPPORTED_EXTENSIONS = {".pdf", ".pptx"}
 
 @dataclass
 class PageContent:
-    page: int  # 1-based page or slide number
+    page: int  # 1-based — citations and chunk IDs rely on this
     text: str
 
 
 def _clean_text(text: str) -> str:
-    """Normalize line endings and trim trailing whitespace per line without altering content."""
+    """Light cleanup only: keep the extracted wording intact for faithful citations."""
     lines = [line.rstrip() for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
-    # Collapse runs of 3+ blank lines down to a single blank line
     cleaned: list[str] = []
     blank_run = 0
     for line in lines:
@@ -31,6 +30,7 @@ def _clean_text(text: str) -> str:
 
 
 def _extract_pdf(file_path: Path) -> list[PageContent]:
+    # PyMuPDF gives page numbers directly — one PageContent per PDF page.
     pages: list[PageContent] = []
     with pymupdf.open(file_path) as doc:
         for idx, page in enumerate(doc, start=1):
@@ -40,6 +40,7 @@ def _extract_pdf(file_path: Path) -> list[PageContent]:
 
 
 def _extract_pptx(file_path: Path) -> list[PageContent]:
+    # Walk shapes (and tables) so slide numbers stay exact for citations.
     prs = Presentation(str(file_path))
     pages: list[PageContent] = []
     for idx, slide in enumerate(prs.slides, start=1):
@@ -62,7 +63,7 @@ def _extract_pptx(file_path: Path) -> list[PageContent]:
 
 
 def extract_pages(file_path: str | Path) -> list[PageContent]:
-    """Extract plain text per page (PDF) or per slide (PPTX) with 1-based numbering."""
+    """Turn a PDF/PPTX into one text block per page/slide."""
     path = Path(file_path)
     if not path.exists():
         raise FileNotFoundError(f"Document not found: {path}")
@@ -76,7 +77,7 @@ def extract_pages(file_path: str | Path) -> list[PageContent]:
 
 
 def extract_single_page(file_path: str | Path, page: int) -> PageContent:
-    """Extract text for a single 1-based page/slide."""
+    """Pull text for one page — used by the Slide Inspector middle column."""
     path = Path(file_path)
     if page < 1:
         raise ValueError("Page number must be >= 1.")
@@ -97,7 +98,7 @@ def extract_single_page(file_path: str | Path, page: int) -> PageContent:
 
 
 def render_page_image(file_path: str | Path, page: int, dpi: int = 150) -> bytes | None:
-    """Render a 1-based PDF page as PNG bytes. Returns None for non-PDF files."""
+    """Rasterize a PDF page for the Slide Inspector. PPTX returns None."""
     path = Path(file_path)
     if not path.exists() or path.suffix.lower() != ".pdf":
         return None

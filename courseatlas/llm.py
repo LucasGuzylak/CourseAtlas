@@ -6,6 +6,7 @@ from langchain_ollama import ChatOllama
 from courseatlas import config
 from courseatlas.schemas import AnswerResult, Chunk, Citation, Message
 
+# Grounding rules: the model may only use retrieved excerpts and must cite them.
 _SYSTEM_PROMPT = """You are Course Atlas, a helpful academic study assistant.
 Answer the student's question using ONLY the provided course material excerpts below.
 
@@ -21,6 +22,7 @@ _CITATION_RE = re.compile(r"\[(\d+)\]")
 
 
 def _format_context(chunks: list[Chunk]) -> str:
+    # Number excerpts so [1] in the answer maps to chunks[0], etc.
     blocks: list[str] = []
     for idx, chunk in enumerate(chunks, start=1):
         blocks.append(f"[{idx}] Source: {chunk.document} (page {chunk.page})\n{chunk.text}")
@@ -48,7 +50,7 @@ def _build_messages(query: str, chunks: list[Chunk], history: list[Message]) -> 
 
 
 def normalize_citations(text: str, chunks: list[Chunk]) -> tuple[str, list[Citation]]:
-    """Renumber valid inline [n] citations in order of first appearance so [i] maps to citations[i-1]."""
+    """Don't trust the model's citation numbers — keep only valid ones and renumber in order."""
     cleaned = _THINK_TAG_RE.sub("", text).strip()
     valid_range = range(1, len(chunks) + 1)
 
@@ -58,7 +60,7 @@ def normalize_citations(text: str, chunks: list[Chunk]) -> tuple[str, list[Citat
     def _replace(match: re.Match[str]) -> str:
         num = int(match.group(1))
         if num not in valid_range:
-            return ""
+            return ""  # drop invented markers like [99]
         if num not in old_to_new:
             old_to_new[num] = len(ordered_citations) + 1
             chunk = chunks[num - 1]
@@ -68,12 +70,11 @@ def normalize_citations(text: str, chunks: list[Chunk]) -> tuple[str, list[Citat
         return f"[{old_to_new[num]}]"
 
     normalized_text = _CITATION_RE.sub(_replace, cleaned)
-    # Clean up any extra spaces left if an out-of-range marker was stripped
     normalized_text = re.sub(r" {2,}", " ", normalized_text)
     normalized_text = re.sub(r" +([.,;:!?])", r"\1", normalized_text).strip()
 
     if not ordered_citations and chunks:
-        # Fallback: attach the top retrieved chunks so the student still sees sources
+        # Model forgot to cite — still surface the retrieved pages.
         ordered_citations = [
             Citation(chunk_id=c.chunk_id, document=c.document, page=c.page) for c in chunks
         ]
@@ -91,9 +92,9 @@ _REWRITE_ANSWER_CHARS = 500
 
 
 def rewrite_query(query: str, history: list[Message]) -> str:
-    """Turn a follow-up like "explain that more simply" into a standalone question for retrieval.
+    """Turn "explain that more simply" into a full search query using recent chat context.
 
-    Returns the original query when there is no history or the LLM is unavailable.
+    Falls back to the original wording if there's no history or Ollama is down.
     """
     recent = history[-(_REWRITE_HISTORY_TURNS * 2) :]
     if not recent:
@@ -121,7 +122,7 @@ def rewrite_query(query: str, history: list[Message]) -> str:
 
 
 def _fallback_answer(chunks: list[Chunk], error: Exception) -> AnswerResult:
-    """Return retrieved passages with citations when Ollama is unavailable."""
+    """If the LLM is unreachable, still show the retrieved slides with citations."""
     citations = [Citation(chunk_id=c.chunk_id, document=c.document, page=c.page) for c in chunks]
     excerpts = []
     for idx, chunk in enumerate(chunks, start=1):
@@ -141,7 +142,7 @@ def _fallback_answer(chunks: list[Chunk], error: Exception) -> AnswerResult:
 
 
 def generate_answer(query: str, chunks: list[Chunk], history: list[Message]) -> AnswerResult:
-    """Generate a citation-grounded answer using the configured Ollama LLM."""
+    """Ask the local LLM to explain from retrieved pages, then clean up its citations."""
     if not chunks:
         return AnswerResult(
             text="I couldn't find any relevant course materials for this class yet. "

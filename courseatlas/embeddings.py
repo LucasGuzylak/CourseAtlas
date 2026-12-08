@@ -5,11 +5,13 @@ from sentence_transformers import CrossEncoder, SentenceTransformer
 from courseatlas import config
 from courseatlas.schemas import Chunk
 
+# BGE was trained with this instruction on queries; documents stay plain.
 _BGE_QUERY_PREFIX = "Represent this sentence for searching relevant passages: "
 
 
 @lru_cache(maxsize=2)
 def _load_embedding_model(model_name: str) -> SentenceTransformer:
+    # Cache so uploads and chats don't reload ~130 MB of weights each call.
     return SentenceTransformer(model_name)
 
 
@@ -19,7 +21,7 @@ def _load_reranker_model(model_name: str) -> CrossEncoder:
 
 
 def embed_documents(texts: list[str], model_name: str | None = None) -> list[list[float]]:
-    """Embed document chunks into normalized dense vectors."""
+    """Turn chunk text into unit vectors for cosine search in Chroma."""
     if not texts:
         return []
     name = model_name or config.EMBEDDING_MODEL
@@ -29,7 +31,7 @@ def embed_documents(texts: list[str], model_name: str | None = None) -> list[lis
 
 
 def embed_query(query: str, model_name: str | None = None) -> list[float]:
-    """Embed a user query, adding the recommended BGE instruction prefix when applicable."""
+    """Embed a question the same way as chunks — with BGE's query prefix when needed."""
     name = model_name or config.EMBEDDING_MODEL
     model = _load_embedding_model(name)
     text = f"{_BGE_QUERY_PREFIX}{query}" if "bge-" in name.lower() else query
@@ -38,7 +40,7 @@ def embed_query(query: str, model_name: str | None = None) -> list[float]:
 
 
 def rerank(query: str, chunks: list[Chunk], top_k: int, model_name: str | None = None) -> list[Chunk]:
-    """Rerank retrieved chunks with a cross-encoder and return the top_k results."""
+    """Score query–chunk pairs jointly and keep the best top_k (better than pure vector rank)."""
     if not chunks:
         return []
     name = model_name or config.RERANKER_MODEL

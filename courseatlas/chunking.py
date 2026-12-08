@@ -13,14 +13,15 @@ def chunk_pages(
     chunk_size: int | None = None,
     chunk_overlap: int | None = None,
 ) -> list[Chunk]:
-    """Create one chunk per slide/page, splitting only pages that exceed chunk_size.
+    """One chunk per slide/page so every citation can name an exact page.
 
-    Every chunk maps to exactly one 1-based page/slide, with chunk_id formatted as
-    ``{doc_id}:{page}:{n}``.
+    Long pages are split, but each piece still keeps that same page number.
+    Chunk IDs look like ``{doc_id}:{page}:{n}``.
     """
     max_chars = chunk_size if chunk_size is not None else config.CHUNK_SIZE
     overlap = chunk_overlap if chunk_overlap is not None else config.CHUNK_OVERLAP
 
+    # Prefer natural breaks (paragraphs, sentences) before hard character cuts.
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=max_chars,
         chunk_overlap=overlap,
